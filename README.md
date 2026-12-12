@@ -1,13 +1,24 @@
 # ZK-VPS-PANEL · Next-Generation Dark Blue SaaS VPS Orchestration Panel
 
-**ZK-VPS-PANEL** is an enterprise-grade, multi-node LXD Virtual Private Server (VPS) management and cloud orchestration panel featuring a custom-crafted dark-blue SaaS interface, real-time telemetry, interactive Xterm.js web console, SFTP file manager, NAT port forwarding, snapshots, backups, and REST API v1.
+**ZK-VPS-PANEL** is an enterprise-grade, multi-node LXD Virtual Private Server (VPS) management and cloud orchestration panel featuring a custom-crafted dark-blue SaaS interface, real-time telemetry, SSHX & Tmate instant terminal link generators, interactive Xterm.js web console, SFTP file manager, NAT port forwarding, snapshots, backups, multi-theme customization, background wallpaper & music studio, and REST API v1.
 
 ## Highlights
 
-- **Modern Dark-Blue SaaS UI**: Crafted from scratch with deep obsidian-navy surfaces (`#040812` / `#070d19`), cobalt-to-cyan blue gradients (`#2563eb` -> `#0ea5e9`), responsive grids, and real-time Chart.js resource visualizations.
-- **GitHub Codespaces & Frontend Demo Mode (`demo.sh`)**:
-  - Run `bash demo.sh` in GitHub Codespaces or any local terminal without LXD or root privileges.
-  - Pre-seeds sample cluster nodes, virtual servers, port forwards, and an in-memory SFTP filesystem & interactive web shell so the entire frontend works out-of-the-box.
+- **6 Built-In SaaS Themes (`Admin -> Panel Settings`)**:
+  - **Obsidian Blue** (`obsidian-blue`) — Deep navy glass with electric sapphire & cyan accents
+  - **Arctic Cyan** (`arctic-cyan`) — Frosted dark slate with bright cyan & glacier blue highlights
+  - **Royal Sapphire** (`royal-sapphire`) — Midnight indigo canvas with royal blue & violet glow
+  - **Neon Cyber** (`neon-cyber`) — High-contrast carbon dark with neon azure & electric teal
+  - **Emerald Matrix** (`emerald-matrix`) — Deep cyber-ocean dark with emerald & aqua telemetry accents
+  - **Crimson Eclipse** (`crimson-eclipse`) — Dark obsidian midnight with royal purple & crimson-blue accents
+- **Background Wallpaper & Ambient Music Studio**:
+  - Choose from 4 built-in HD wallpapers (`Deep Space Nebula`, `Cyber Grid Horizon`, `Circuit Matrix`, `Aurora Data Waves`) or upload a custom background image (`PNG`, `JPG`, `WEBP`, `GIF`) with adjustable dark overlay opacity.
+  - Choose from 3 built-in ambient synth tracks (`Deep Cloud Ambient Synth`, `Cyber Node Pulse`, `Midnight Horizon Pad`) or upload a custom audio file (`MP3`, `WAV`, `OGG`, `M4A`) controlled from the top navigation bar.
+- **Instant SSHX & Tmate Terminal Links**:
+  - **Generate SSHX Link (`POST /vps/<id>/sshx`)**: Provisions and launches `sshx` inside the LXD container and returns an encrypted collaborative web terminal URL (`https://sshx.io/s/...`).
+  - **Generate Tmate SSH Link (`POST /vps/<id>/tmate` / `POST /vps/<id>/ssh`)**: Provisions and launches a `tmate` session inside the container and returns both the SSH command (`ssh ...@lon1.tmate.io`) and web terminal link (`https://tmate.io/t/...`).
+- **Admin-Only VPS Provisioning**:
+  - Only Administrators can deploy new VPS instances (`/admin/vps/create` and `POST /api/v1/vps`).
 - **Full Production LXD Backend (`install.sh` / `start.sh`)**:
   - Real container provisioning (Ubuntu & Debian LTS images) via LXD
   - Live CPU, RAM, NVMe storage, and network bandwidth controls
@@ -17,23 +28,20 @@
   - Server Expiration & Auto-Suspension lifecycle management
   - Multi-Node Cluster support (`node.py` remote agent) and REST API v1 (`api.py`)
 
-## 1. Run Interactive Frontend Demo (GitHub Codespaces)
-
-```bash
-bash demo.sh
-```
-
-- **Admin Login**: `admin` / `admin123`
-- **Client Login**: `demo` / `demo123`
-
-## 2. Real Production Installation (Ubuntu / Debian Host with LXD)
+## Production Installation (Ubuntu / Debian Host with LXD)
 
 ```bash
 sudo bash install.sh --install
 ```
 
+## Starting the Panel Manually
+
+```bash
+bash start.sh
+```
+
 ## Running Tests
 
 ```bash
-PYTHONPATH=. .venv/bin/pytest -q
+.venv/bin/python3 -m pytest -v
 ```

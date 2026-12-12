@@ -126,7 +126,6 @@ MAIN_ADMIN_EMAIL = os.getenv('MAIN_ADMIN_EMAIL', 'admin@localhost')
 YOUR_SERVER_IP = os.getenv('YOUR_SERVER_IP', socket.gethostbyname(socket.gethostname()))
 DEFAULT_STORAGE_POOL = os.getenv('DEFAULT_STORAGE_POOL', 'default')
 DEBUG_MODE = os.getenv('DEBUG_MODE', 'False').lower() == 'true'
-DEMO_MODE = os.getenv('DEMO_MODE', 'False').lower() in {'1', 'true', 'yes'}
 AUTO_BACKUP_INTERVAL = int(os.getenv('AUTO_BACKUP_INTERVAL', 3600))
 STATS_UPDATE_INTERVAL = int(os.getenv('STATS_UPDATE_INTERVAL', 5))
 
@@ -1087,48 +1086,6 @@ echo "NRB_SSH_READY"
 
 async def execute_container(container_name: str, command: str, timeout=120, node_id: Optional[int] = None):
     """Execute a VPS operation through the local or remote LXD runtime."""
-    if DEMO_MODE:
-        cmd = (command or "").strip()
-        if cmd.startswith("info "):
-            status_val = "running"
-            try:
-                with get_db() as conn:
-                    cur = conn.cursor()
-                    cur.execute("SELECT status FROM vps WHERE container_name = ?", (container_name,))
-                    row = cur.fetchone()
-                    if row and row["status"]:
-                        status_val = row["status"]
-            except Exception:
-                pass
-            return f"Name: {container_name}\nStatus: {status_val.upper()}\n"
-        if cmd.startswith("start ") or cmd.startswith("restart "):
-            try:
-                with get_db() as conn:
-                    conn.execute("UPDATE vps SET status = 'running', updated_at = ? WHERE container_name = ?",
-                                 (datetime.now().isoformat(), container_name))
-            except Exception:
-                pass
-            return "Started (Demo Mode)"
-        if cmd.startswith("stop "):
-            try:
-                with get_db() as conn:
-                    conn.execute("UPDATE vps SET status = 'stopped', updated_at = ? WHERE container_name = ?",
-                                 (datetime.now().isoformat(), container_name))
-            except Exception:
-                pass
-            return "Stopped (Demo Mode)"
-        if cmd.startswith("init "):
-            return str(22000 + (abs(hash(container_name)) % 800))
-        if cmd.startswith("list "):
-            return "10.108.14.21 (eth0)"
-        if "tmate" in cmd and "tmate_ssh" in cmd:
-            return f"ssh demo-{container_name}@lon1.tmate.io"
-        if "tmate" in cmd and "tmate_web" in cmd:
-            return f"https://tmate.io/t/demo-{container_name}"
-        if "NRB_SSH_READY" in cmd:
-            return "NRB_SSH_READY"
-        return f"[Demo Mode] Executed on {container_name}: {cmd}"
-
     if node_id is None and container_name:
         node_id = find_node_id_for_container(container_name)
     node = get_node(node_id) if node_id is not None else None
@@ -1315,8 +1272,6 @@ fi
 
 async def apply_lxd_config(container_name: str, node_id: int):
     """Apply LXD container settings required by the panel."""
-    if DEMO_MODE:
-        return True
     try:
         await LXDRuntime.update(container_name, privileged=True)
         logger.info(f"LXD runtime settings applied to {container_name}")
@@ -1637,7 +1592,6 @@ def utility_processor():
         PANEL_DEVELOPER=PANEL_DEVELOPER,
         YOUR_SERVER_IP=YOUR_SERVER_IP,
         socketio_available=SOCKETIO_AVAILABLE,
-        DEMO_MODE=DEMO_MODE,
         PANEL_THEMES=PANEL_THEMES,
         BG_IMAGE_PRESETS=BG_IMAGE_PRESETS,
         BG_MUSIC_PRESETS=BG_MUSIC_PRESETS
@@ -2301,18 +2255,6 @@ async def get_node_status(node_id: int) -> Dict:
     if not node:
         logger.warning(f"Node {node_id} not found for status check")
         return {"status": "❓ Unknown", "online": False}
-    if DEMO_MODE:
-        return {
-            "status": "🟢 Online (Demo)",
-            "online": True,
-            "local": bool(node.get("is_local")),
-            "last_seen": datetime.now().isoformat(),
-            "stats": {
-                "cpu": 18.4,
-                "ram": {"used": 6144, "total": 32768, "pct": 18.7},
-                "disk": {"used": "140G", "total": "1000G", "pct": 14.0}
-            }
-        }
     
     if node['is_local']:
         try:
@@ -2425,32 +2367,6 @@ async def get_container_status(container_name: str, node_id: Optional[int] = Non
 
 async def get_container_stats(container_name: str, node_id: Optional[int] = None) -> Dict:
     """Get container statistics with improved error handling and data transformation"""
-    if DEMO_MODE:
-        status_val = await get_container_status(container_name, node_id)
-        if status_val == "running":
-            seed = abs(hash(container_name))
-            cpu_pct = round(11.5 + (seed % 26) + (datetime.now().second % 7) * 0.4, 1)
-            ram_pct = round(24.0 + (seed % 32), 1)
-            disk_pct = round(18.0 + (seed % 25), 1)
-            return {
-                "status": "running",
-                "cpu": cpu_pct,
-                "ram": {"used": int(4096 * ram_pct / 100), "total": 4096, "pct": ram_pct},
-                "disk": {"size": "80G", "used": f"{int(80 * disk_pct / 100)}G", "available": f"{80 - int(80 * disk_pct / 100)}G", "use_percent": f"{int(disk_pct)}%", "pct": disk_pct},
-                "uptime": "14d 6h 42m",
-                "processes": 36 + (seed % 24),
-                "network": {"eth0": {"rx_bytes": 248512000, "tx_bytes": 114280000}}
-            }
-        return {
-            "status": status_val,
-            "cpu": 0.0,
-            "ram": {"used": 0, "total": 4096, "pct": 0.0},
-            "disk": {"use_percent": "0%", "pct": 0.0},
-            "uptime": "Stopped",
-            "processes": 0,
-            "network": {}
-        }
-
     if node_id is None:
         node_id = find_node_id_for_container(container_name)
     
@@ -4273,95 +4189,6 @@ def configure_vps_ssh_host_key(ssh_client, vps, hostname, port):
     ssh_client.set_missing_host_key_policy(paramiko.RejectPolicy())
 
 
-_DEMO_FS = {}
-
-
-class _DemoSFTPAttr:
-    def __init__(self, filename, is_dir=False, size=1024, mtime=None):
-        import stat
-        self.filename = filename
-        self.st_mode = (stat.S_IFDIR | 0o755) if is_dir else (stat.S_IFREG | 0o644)
-        self.st_size = 0 if is_dir else size
-        self.st_mtime = mtime or int(datetime.now().timestamp())
-        self.st_uid = 0
-        self.st_gid = 0
-
-
-class _DemoSSHClient:
-    def close(self):
-        pass
-
-
-class _DemoSFTPClient:
-    def __init__(self, container_name):
-        self.container_name = container_name
-        if container_name not in _DEMO_FS:
-            _DEMO_FS[container_name] = {
-                "/": {"type": "dir"},
-                "/root": {"type": "dir"},
-                "/root/app": {"type": "dir"},
-                "/root/configs": {"type": "dir"},
-                "/root/docker-compose.yml": {"type": "file", "content": b"version: '3.9'\nservices:\n  web:\n    image: nginx:alpine\n    ports:\n      - '8080:80'\n"},
-                "/root/deploy.sh": {"type": "file", "content": b"#!/usr/bin/env bash\necho 'Deploying application on ZK-VPS-PANEL...'\n"},
-                "/root/.bashrc": {"type": "file", "content": b"export PS1='root@zk-vps:\\w# '\n"},
-                "/root/README.md": {"type": "file", "content": b"# ZK-VPS-PANEL Demo Instance\nManaged via ZK-VPS-PANEL SFTP Explorer.\n"},
-                "/etc": {"type": "dir"},
-                "/etc/hostname": {"type": "file", "content": f"{container_name}\n".encode("utf-8")},
-            }
-        self.fs = _DEMO_FS[container_name]
-
-    def _norm(self, path):
-        p = "/" + "/".join(part for part in (path or "/").split("/") if part)
-        return p
-
-    def listdir_attr(self, path):
-        p = self._norm(path)
-        if p not in self.fs:
-            self.fs[p] = {"type": "dir"}
-        prefix = "/" if p == "/" else p + "/"
-        out = []
-        for k, meta in list(self.fs.items()):
-            if k == p or not k.startswith(prefix):
-                continue
-            rest = k[len(prefix):]
-            if "/" not in rest and rest:
-                is_dir = meta.get("type") == "dir"
-                content = meta.get("content", b"")
-                out.append(_DemoSFTPAttr(rest, is_dir=is_dir, size=len(content)))
-        return out
-
-    def mkdir(self, path, mode=0o755):
-        self.fs[self._norm(path)] = {"type": "dir"}
-
-    def rmdir(self, path):
-        p = self._norm(path)
-        for k in list(self.fs.keys()):
-            if k == p or k.startswith(p + "/"):
-                self.fs.pop(k, None)
-
-    def remove(self, path):
-        self.fs.pop(self._norm(path), None)
-
-    def rename(self, oldpath, newpath):
-        old_p = self._norm(oldpath)
-        new_p = self._norm(newpath)
-        if old_p in self.fs:
-            self.fs[new_p] = self.fs.pop(old_p)
-
-    def put(self, localpath, remotepath):
-        with open(localpath, "rb") as f:
-            data = f.read()
-        self.fs[self._norm(remotepath)] = {"type": "file", "content": data}
-
-    def get(self, remotepath, localpath):
-        meta = self.fs.get(self._norm(remotepath), {"content": b"Demo file content\n"})
-        with open(localpath, "wb") as f:
-            f.write(meta.get("content", b""))
-
-    def close(self):
-        pass
-
-
 def get_or_rotate_vps_ssh_password(vps):
     """Retrieve or provision the encrypted SSH root password for a VPS."""
     metadata = vps.get("metadata") or {}
@@ -4374,10 +4201,9 @@ def get_or_rotate_vps_ssh_password(vps):
     if existing:
         return existing
     new_pwd = secrets.token_urlsafe(18)
-    if not DEMO_MODE:
-        configured = run_sync(configure_ssh_and_root_password(vps["container_name"], vps["node_id"], new_pwd))
-        if configured:
-            new_pwd = configured
+    configured = run_sync(configure_ssh_and_root_password(vps["container_name"], vps["node_id"], new_pwd))
+    if configured:
+        new_pwd = configured
     metadata["ssh_password_encrypted"] = encrypt_vps_ssh_password(new_pwd)
     try:
         with get_db() as conn:
@@ -4389,8 +4215,6 @@ def get_or_rotate_vps_ssh_password(vps):
 
 def get_sftp_connection(vps):
     """Create SFTP connection to VPS using its unique generated credential."""
-    if DEMO_MODE:
-        return _DemoSSHClient(), _DemoSFTPClient(vps['container_name'])
     import paramiko
     ssh_password = get_or_rotate_vps_ssh_password(vps)
 
@@ -4971,29 +4795,6 @@ def vps_execute_command(vps_id):
         return jsonify({'success': False, 'error': 'Command is required'}), 400
 
     cname = vps.get('container_name', 'zk-vps')
-    if DEMO_MODE:
-        cmd_lower = command.lower()
-        if cmd_lower in {'whoami', 'id'}:
-            out = "root (uid=0, gid=0)"
-        elif cmd_lower.startswith('uname'):
-            out = f"Linux {vps.get('hostname') or cname} 6.8.0-45-generic #45-Ubuntu SMP PREEMPT_DYNAMIC x86_64 GNU/Linux"
-        elif 'df' in cmd_lower or 'free' in cmd_lower:
-            out = (
-                f"Filesystem      Size  Used Avail Use% Mounted on\n"
-                f"lxd/containers  {vps.get('storage', 60)}G   14G   46G  24% /\n\n"
-                f"               total        used        free      shared  buff/cache   available\n"
-                f"Mem:            {vps.get('ram', 4096)}        1120        2180          24         796        2976"
-            )
-        elif cmd_lower.startswith('ls'):
-            out = "app  configs  deploy.sh  docker-compose.yml  README.md"
-        elif 'ip ' in cmd_lower or cmd_lower == 'ifconfig':
-            out = f"1: lo: <LOOPBACK,UP,LOWER_UP> inet 127.0.0.1/8\n2: eth0@if14: <BROADCAST,MULTICAST,UP,LOWER_UP> inet {vps.get('ip_address') or '10.108.14.21'}/24"
-        elif 'top' in cmd_lower or 'ps' in cmd_lower:
-            out = "  PID TTY          TIME CMD\n    1 ?        00:00:02 systemd\n  142 ?        00:00:01 sshd\n  218 ?        00:00:04 nginx\n  305 pts/0    00:00:00 bash"
-        else:
-            out = f"[Demo Shell · {cname}] Executed: {command}\nStatus: exit code 0"
-        return jsonify({'success': True, 'output': out})
-
     try:
         output = run_sync(execute_container(cname, f"exec {shlex.quote(cname)} -- sh -lc {shlex.quote(command)}", node_id=vps['node_id']))
         return jsonify({'success': True, 'output': str(output or '')})
@@ -5252,19 +5053,6 @@ def vps_ssh(vps_id):
         node_id = vps['node_id']
         session_name = f"zk-session-{datetime.now().strftime('%Y%m%d%H%M%S')}"
         
-        if DEMO_MODE:
-            token = secrets.token_urlsafe(12)
-            ssh_url = f"ssh {token}@lon1.tmate.io"
-            web_url = f"https://tmate.io/t/{token}"
-            log_activity(current_user.id, 'generate_tmate_ssh', 'vps', str(vps_id))
-            create_notification(current_user.id, 'info', 'Tmate SSH Link Generated', f'Tmate session created for {container_name}')
-            return jsonify({
-                'success': True,
-                'ssh_url': ssh_url,
-                'web_url': web_url,
-                'session': session_name
-            })
-
         try:
             run_sync(execute_container(container_name, f"exec {container_name} -- which tmate", node_id=node_id))
         except:
@@ -5317,18 +5105,6 @@ def vps_sshx(vps_id):
     try:
         container_name = vps['container_name']
         node_id = vps['node_id']
-
-        if DEMO_MODE:
-            slug = secrets.token_urlsafe(8)
-            key = secrets.token_urlsafe(10)
-            sshx_url = f"https://sshx.io/s/{slug}#{key}"
-            log_activity(current_user.id, 'generate_sshx', 'vps', str(vps_id))
-            create_notification(current_user.id, 'info', 'SSHX Link Generated', f'SSHX web terminal link created for {container_name}')
-            return jsonify({
-                'success': True,
-                'sshx_url': sshx_url,
-                'container': container_name
-            })
 
         script = r"""set -e
 if ! command -v sshx >/dev/null 2>&1; then
@@ -7035,17 +6811,12 @@ def admin_vps_create():
         
         ram_mb = ram * 1024
         
-        if not DEMO_MODE:
-            run_sync(execute_container(container_name, f"init {os_version} {container_name} -m {ram_mb}MB -c {cpu} -d {disk}GB", node_id=node_id))
-            run_sync(apply_lxd_config(container_name, node_id))
-            run_sync(execute_container(container_name, f"start {container_name}", node_id=node_id))
-            if ip_address:
-                run_sync(configure_container_ip(container_name, ip_address, node_id))
-            ssh_ready = run_sync(configure_ssh_and_root_password(container_name, node_id))
-        else:
-            ssh_ready = "DemoRootPass#2026"
-            if not ip_address:
-                ip_address = f"10.0.10.{20 + vps_count}"
+        run_sync(execute_container(container_name, f"init {os_version} {container_name} -m {ram_mb}MB -c {cpu} -d {disk}GB", node_id=node_id))
+        run_sync(apply_lxd_config(container_name, node_id))
+        run_sync(execute_container(container_name, f"start {container_name}", node_id=node_id))
+        if ip_address:
+            run_sync(configure_container_ip(container_name, ip_address, node_id))
+        ssh_ready = run_sync(configure_ssh_and_root_password(container_name, node_id))
         logger.info(f"SSH setup result for {container_name}: {'ready' if ssh_ready else 'pending'}")
         
         config_str = f"{ram}GB RAM / {cpu} CPU / {disk}GB Disk"
@@ -7065,7 +6836,7 @@ def admin_vps_create():
             auto_suspend_enabled=auto_suspend_enabled
         )
 
-        tailscale_info = run_sync(configure_tailscale(container_name, node_id)) if not DEMO_MODE else {'status': 'demo'}
+        tailscale_info = run_sync(configure_tailscale(container_name, node_id))
         metadata = {'tailscale': tailscale_info}
         if ssh_ready:
             metadata['ssh_password_encrypted'] = encrypt_vps_ssh_password(ssh_ready)
